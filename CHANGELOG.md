@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.1 — Span steering, off by default (2026-11-30)
+
+* A new, experimental dial lets the Kairos engine make the model attend harder to parts of its own
+  prompt: the companion's persona, or the memories recalled for this turn. In testing, a strength of 2
+  made the companion follow its persona file's own conventions more closely and stayed coherent; 4
+  broke down, so the engine never allows more than 4 (3 by default). It is off unless you set
+  `span_steer_persona` or `span_steer_memory` in a profile's `[decode]` section, and only the Kairos
+  engine can use it. Turning the persona dial on or off costs one slow first reply.
+
 ## 0.9.0 — The first release (2026-11-27)
 
 The first tagged release of Kairos. It gathers everything since the launcher arrived in

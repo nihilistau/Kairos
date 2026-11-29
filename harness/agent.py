@@ -328,6 +328,14 @@ def load_agent_system() -> str:
                         "and this does not touch it."))
             except Exception as _swx:
                 _swallowed(_agent_log, "load_agent_system", _swx, lane="harness")
+            # SPAN STEERING (A02): remember which text is the persona, so the client can mark
+            # it for the engine's span bias when that dial is armed (inference/span_steer.py).
+            # Recording is all this does; with the dial off nothing reads it.
+            try:
+                from harness.inference import span_steer as _ss
+                _ss.set_persona_text((parts[0] or "").strip() if parts else "")
+            except Exception as _swx:
+                _swallowed(_agent_log, "load_agent_system", _swx, lane="harness")
             return "\n\n".join(p for p in parts if p) + _TOOL_DISCIPLINE
     except Exception as _swx:
         _swallowed(_agent_log, "load_agent_system", _swx, lane="harness")

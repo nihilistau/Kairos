@@ -1715,8 +1715,10 @@ def _native_chat_sse_body(body: Dict[str, Any], _st: Dict[str, Any]) -> Iterator
                         # The 330-char discipline paragraph repeated 20x was ~1,800
                         # tokens of the same instruction — and the discipline already
                         # stands in her prefix. One clause here; the facts carry it.
-                        note = ("(Quietly, you also remember — context, never to be "
-                                "narrated:)\n" + "\n".join(lines))
+                        # The head is span_steer's constant (same bytes as before) so the
+                        # memory dial can find this note on the wire; see span_steer.py.
+                        from harness.inference.span_steer import RECALL_NOTE_HEAD
+                        note = RECALL_NOTE_HEAD + "\n".join(lines)
 
                         # ── AND IT IS SCOPED TO THIS TURN. ──────────────────────────────
                         # It used to be inserted as a standing SYSTEM message into the

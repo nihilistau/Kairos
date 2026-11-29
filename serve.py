@@ -1268,6 +1268,18 @@ def build_env(c: dict) -> dict:
         # path serves; 2 = PARITY (tiled serves, GEMM beside it, worst relL2 printed). Q and P
         # are fp16 operands (the gemm_f16 precision), so output moves at near-tie words.
         "SP_G4_ATTN_PF_GEMM": str(int(dec.get("attn_prefill_gemm", 0) or 0)),
+        # SPAN STEERING (Gemma4-Research A02 -> K01). +beta on the global heads' attention to a
+        # marked span: the persona prose, and this turn's recalled-memory note. A dial, not a
+        # drift fix (the persona is worth 0.03 nats past 8k tokens): beta 2 on the persona
+        # follows its own conventions harder and stays coherent; beta 4 broke. 0 = off, and an
+        # off dial sends nothing — every request body is what it was. The harness marks the
+        # spans (harness/inference/span_steer.py), the engine applies and CAPS beta
+        # (span_beta_max, default 3, clamped to 4 in the daemon). heads "" = every global head.
+        # Arming condition: docs/OFF-BY-DEFAULT.md (span steering). Gate: G-SPAN-STEER.
+        "SP_SPAN_STEER_PERSONA": str(float(dec.get("span_steer_persona", 0.0) or 0.0)),
+        "SP_SPAN_STEER_MEMORY": str(float(dec.get("span_steer_memory", 0.0) or 0.0)),
+        "SP_SPAN_STEER_HEADS": str(dec.get("span_steer_heads", "") or ""),
+        "SP_ATTN_SPAN_BETA_MAX": str(float(dec.get("span_beta_max", 3.0) or 0.0)),
         # SP_G4_DEQ_H8 — the prefill weight GEMMs' Q4 -> fp16 dequant, eight weights per thread
         # (one code load, one scale, one 16-byte store) instead of one. Same arithmetic per
         # weight, so bit-identical; 2 = bitwise parity (per-weight kernel served).

@@ -27,7 +27,8 @@ with a stated loss instead of failing or pretending. The capability names:
     events         /v1/events bus                   metrics_tps    tokens_per_sec from the engine
     warm           the load-time prefix prefill     restart        the harness may (re)start the engine
     abort          cancel a running generation      llama_extras   top_k / repeat_penalty accepted
-    vision_openai  multimodal image_url parts
+    vision_openai  multimodal image_url parts       attn_spans     global-head attention bias on
+                                                                   marked spans (span_steer.py)
 
 SP_CAPS is all of the first group; OPENAI_CAPS is what a generic endpoint gets, plus
 `llama_extras` when SP_ENGINE_DIALECT=llamacpp and `vision_openai` when SP_ENGINE_VISION=1.
@@ -42,6 +43,7 @@ SP_CAPS = frozenset({
     "eot_margin", "byteexact", "eot_bias", "raw_logits", "auto_recall", "replay",
     "single_entry", "inject_frames", "tool_names", "prompt_tokens", "oneshot",
     "capture", "embed", "events", "metrics_tps", "warm", "restart", "abort",
+    "attn_spans",
 })
 
 OPENAI_CAPS = frozenset({"oneshot", "abort", "metrics_tps"})

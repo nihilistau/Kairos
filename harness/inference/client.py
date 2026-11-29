@@ -190,6 +190,11 @@ class SPDaemonClient:
                                "to fit pmax — est %d -> %d of %d budget",
                                _trim["dropped"], _trim["before"], _trim["after"],
                                _trim["budget"])
+        # SPAN STEERING (A02): mark the persona / this turn's memory note for the engine's
+        # global-head span bias. After the fit, so it marks the messages actually sent; a no-op
+        # unless the backend declares `attn_spans` and a dial is armed (span_steer.py).
+        from harness.inference import span_steer as _ss
+        body = _ss.apply(body, getattr(self, "supports", ()))  # fail closed
         logger.info("[SPDaemonClient] -> daemon: keys=%s eot_bias=%s max_tokens=%s temp=%s rep=%s msgs=%d",
                     sorted(body.keys()), body.get("eot_bias"), body.get("max_tokens"),
                     body.get("temperature"), body.get("repetition_penalty"),

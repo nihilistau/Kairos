@@ -213,7 +213,9 @@ check("...bound before anything is stapled onto the message list", 0 < bind < ca
 # went red the day the writer gained `own=` (2026-09-27) — the §199 lesson, again.
 check("...and the epilogue's day write passes them through verbatim",
       "_append_day_turn(human_text, reply_text," in src)
-for marker, what in (("Quietly, you also remember", "the recall note"),
+# The note head moved into span_steer.RECALL_NOTE_HEAD (2026-11-30, span steering), so the
+# handler spells it by that name now; the anchor follows the name.
+for marker, what in (("RECALL_NOTE_HEAD", "the recall note"),
                      ("note_for_question(user_text)", "the silence note")):
     at = _handler.find(marker)
     check("%s is stapled onto msgs AFTER the operator's words were taken" % what,
