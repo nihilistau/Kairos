@@ -162,7 +162,7 @@ try:
     check("build_env maps the memory dial", env.get("SP_SPAN_STEER_MEMORY") == "0.0")
     check("build_env maps the heads list (empty = every global head)",
           env.get("SP_SPAN_STEER_HEADS", "") == "")
-    check("build_env maps the cap, 3 by default", env.get("SP_ATTN_SPAN_BETA_MAX") == "3.0")
+    check("build_env maps the cap, 2 by default (A07: 3 buys nothing)", env.get("SP_ATTN_SPAN_BETA_MAX") == "2.0")
     c2 = copy.deepcopy(c)
     c2["decode"]["span_steer_persona"] = 2.0
     c2["decode"]["span_steer_heads"] = "0,1"
@@ -193,11 +193,24 @@ else:
           re.search(r"pub attn_span_heads:\s*Vec<u32>", routes) is not None)
     check("the hard cap is 4 (A02's breakdown)",
           re.search(r"BETA_HARD_MAX:\s*f32\s*=\s*4\.0", steer) is not None)
-    check("the default cap is 3", re.search(r"BETA_DEFAULT_MAX:\s*f32\s*=\s*3\.0", steer) is not None)
+    check("the default cap is 2", re.search(r"BETA_DEFAULT_MAX:\s*f32\s*=\s*2\.0", steer) is not None)
     check("beta is clamped to the cap before the engine",
           re.search(r"r\.beta\.clamp\(-cap,\s*cap\)", steer) is not None)
     check("the guard disarms on drop", re.search(
         r"impl Drop for SpanBiasGuard[^}]*span_bias_set\(self\.0,\s*&\[\],\s*0\)", routes, re.S) is not None)
+    # /v1/score takes spans too (2026-12-01, Gemma4-Research A07): the measured dial's regression path.
+    sc = re.search(r"pub async fn v1_score\((.*?)\n\}\n", routes, re.S)
+    sc = sc.group(1) if sc else ""
+    check("ScoreRequest declares attn_spans",
+          re.search(r"pub struct ScoreRequest\s*\{[^}]*pub attn_spans:\s*Vec<", routes, re.S) is not None)
+    check("score resolves through the same cap as chat",
+          "span_steer::resolve(" in sc and "span_steer::beta_cap()" in sc)
+    check("score refuses spans it could not arm (never scores the null floor by accident)",
+          "none could be applied" in sc)
+    check("score arms under its own guard, which disarms on drop", re.search(
+        r"impl Drop for ScoreSpanGuard[^}]*span_bias_set\(self\.0,\s*&\[\],\s*0\)", sc, re.S) is not None)
+    check("score disarms before the scratch is released",
+          re.search(r"drop\(_span_guard\);\s*unsafe \{ kv::release_for_model\(scratch\) \}", sc) is not None)
     body = re.search(r"float g4_sb_add\([^)]*\)\s*\{(.*?)\n\}", cu, re.S)
     check("g4_sb_add exists", body is not None)
     if body:

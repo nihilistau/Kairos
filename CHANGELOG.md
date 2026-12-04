@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.3 — Live portraits with a window behind them (2026-12-04)
+
+* The live portrait renderer can now keep rain falling over sky that only some of a look's frames
+  show, such as sky uncovered when the head moves. Earlier this sky was painted from one window mask,
+  so rain could stop or smear at its edge. Existing live builds look the same.
+
+## 0.9.2 — A live portrait, and a lower span-steering cap (2026-12-04)
+
+* A look in the room's portrait can now have a live build: a small WebGL puppet whose mouth follows
+  the companion's voice, whose eyes turn to you while it speaks or while you type, and whose
+  expression follows its mood. Without a build installed, a look shows its video exactly as before;
+  if a build fails to load, the portrait falls back to the video. The voice is never routed through
+  the puppet, so a browser that blocks audio processing cannot silence it.
+* Span steering's default strength cap is now 2 (0.9.1 said 3). In testing, 3 bought nothing over 2.
+  The hard limit is still 4, and the dial is still off unless you set it.
+
 ## 0.9.1 — Span steering, off by default (2026-11-30)
 
 * A new, experimental dial lets the Kairos engine make the model attend harder to parts of its own

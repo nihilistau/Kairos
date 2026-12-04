@@ -389,3 +389,10 @@ body.resizing, body.resizing * { user-select: none !important; }
 @media (prefers-reduced-motion: reduce) {
   .mst-loading { animation: none; }
 }
+/* the portrait's crossfade (Portrait.jsx Fade): the outgoing picture stays mounted and fades */
+.por-fade { position: absolute; inset: 0; }
+.por-fade > * { width: 100%; height: 100%; display: block; }
+.por-fade-in { animation: por-fade-in 600ms ease both; }
+.por-fade-out { animation: por-fade-out 600ms ease both; }
+@keyframes por-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes por-fade-out { from { opacity: 1; } to { opacity: 0; } }

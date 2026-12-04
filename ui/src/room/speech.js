@@ -49,6 +49,14 @@ let held = false
 const listeners = new Set()
 
 export function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn) }
+/* HER VOICE, FOR HER MOUTH (2026-12-04). A live look (LiveLook.jsx) opens its jaw from the
+ * loudness of the sentence playing now. Each sentence is its own Audio, so the face is told
+ * about each one as it starts. A LISTENER ONLY: playback is not touched, and the face analyses
+ * a captureStream() copy, never the element itself — routing her voice through WebAudio would
+ * make a suspended AudioContext silence her. */
+const audioListeners = new Set()
+export function onAudio(fn) { audioListeners.add(fn); return () => audioListeners.delete(fn) }
+const emitAudio = (a) => audioListeners.forEach(fn => fn(a))   // runs in the element's own 'playing' event: a throwing listener cannot touch playback
 const emit = () => listeners.forEach(fn => { try { fn(state()) } catch (_) {} })
 export function state() { return { playing, queued: queue.length, enabled, reason, reasonKind, reasonAt } }
 
@@ -145,6 +153,7 @@ function play(url) {
   return new Promise(res => {
     const a = new Audio(url)
     current = { a, done: res }
+    a.onplaying = () => { a.onplaying = null; emitAudio(a) }
     a.onended = () => res('ended')
     a.onerror = () => { fail('speak failed: playback ' + ((a.error && a.error.message) || 'the audio would not decode')); res('failed') }
     a.play().catch(e => {

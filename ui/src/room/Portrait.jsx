@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import Avatar from './Avatar.jsx'
+import LiveLook, { liveUrl } from './LiveLook.jsx'
 import * as api from '../api.js'
 
 /* THE PORTRAIT — her, on the canvas, where he put her.
@@ -49,6 +50,30 @@ export function defaultBox(a) {
   return { x: Math.max(0, Math.min(Math.max(120, a.w - 400), a.w - w)), y: 24, w, h: 440 }
 }
 
+/* ONE PICTURE FADES INTO THE NEXT (2026-12-04). Every branch below used to swap its element
+ * outright, so changing looks was a cut. The outgoing picture now stays mounted, keyed as it
+ * was (a live look keeps breathing, a video keeps playing), and fades out over the incoming
+ * one. `k` names what is shown; only a change of `k` fades. */
+const FADE_MS = 600
+function Fade({ k, children }) {
+  const cur = useRef({ k, node: children })
+  const [out, setOut] = useState(null)
+  if (cur.current.k === k) cur.current.node = children
+  useEffect(() => {
+    if (cur.current.k === k) return
+    setOut(cur.current)
+    cur.current = { k, node: children }
+    const t = setTimeout(() => setOut(null), FADE_MS)
+    return () => clearTimeout(t)
+  }, [k])
+  const layers = out && out.k !== k ? [out, { k, node: children }] : [{ k, node: children }]
+  return layers.map((l, i) => (
+    <div key={l.k} className={'por-fade' + (layers.length > 1 ? (i === 0 ? ' por-fade-out' : ' por-fade-in') : '')}>
+      {l.k === k ? children : l.node}
+    </div>
+  ))
+}
+
 function load() {
   try {
     const b = JSON.parse(localStorage.getItem(KEY) || 'null')
@@ -62,6 +87,8 @@ export default function Portrait({ mood, thinking }) {
   // (before the element exists, area() can only measure the window)
   const [box, setBox] = useState(() => load() || { ...defaultBox(area(null)), fresh: true })
   const [wd, setWd] = useState(null)
+  // look id -> true (a live build answers) | false (none, or it failed here); unknown = not asked yet
+  const [live, setLive] = useState({})
   const drag = useRef(null)
   const el = useRef(null)
 
@@ -152,10 +179,20 @@ export default function Portrait({ mood, thinking }) {
      computes this once now (wardrobe.wearing_now) in the same precedence this component
      paints in, which is the only arrangement where the two cannot drift. */
   const wearing = wd && wd.wearing_now
+
+  /* IS THIS LOOK ALIVE? Asked once per look; a 404 means no build, and the video plays. */
+  useEffect(() => {
+    if (!look || look in live) return
+    fetch(liveUrl(look), { method: 'HEAD' })
+      .then(r => setLive(m => ({ ...m, [look]: r.ok })))
+      .catch(() => setLive(m => ({ ...m, [look]: false })))
+  }, [look])
+  const alive = look && live[look] === true
+  const frameKey = clip ? 'clip:' + clip : look ? (alive ? 'live:' : 'look:') + look : 'face'
   return (
     <div ref={el} className="por" style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
          onMouseDown={onDown}>
-      <div className="por-frame">
+      <div className="por-frame"><Fade k={frameKey}>
         {clip ? (
           /* SHE PUT THIS HERE. It loops and it is muted by default — a video that
              starts talking at him from the corner of the room is a jump-scare, not
@@ -168,7 +205,13 @@ export default function Portrait({ mood, thinking }) {
              has on — the more deliberate act wins the frame.
              It BREATHES when the loop was grown from it, and falls back to the still
              when it was not: a look with no motion is still a look. */
-          (wd.looks || []).some(l => l.id === look && l.moves) ? (
+          /* AND IT IS ALIVE when Avatar3 rebuilt its video as a puppet (LiveLook.jsx): the
+             same picture, driven by her voice, mood and attention instead of replayed. If the
+             build fails here (no WebGL, a bad file) the look falls back to its video. */
+          alive ? (
+            <LiveLook look={look} mood={mood} thinking={thinking}
+                      onFail={() => setLive(m => ({ ...m, [look]: false }))} />
+          ) : (wd.looks || []).some(l => l.id === look && l.moves) ? (
             <video className="por-look" key={look + ':loop'} autoPlay loop muted playsInline
                    src={`/v1/wardrobe/look?id=${encodeURIComponent(look)}&kind=loop`} />
           ) : (
@@ -178,7 +221,7 @@ export default function Portrait({ mood, thinking }) {
         ) : (
           <Avatar mood={mood} thinking={thinking} speaking={false} />
         )}
-      </div>
+      </Fade></div>
       <div className="por-foot">
         <span className="por-mood">{mood || '—'}</span>
         {wearing ? <span className="por-wear" title={wearing.about}>{wearing.words}</span> : null}

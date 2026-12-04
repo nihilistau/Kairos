@@ -4208,6 +4208,26 @@ def _run_stdlib(host: str, port: int) -> None:
                     logger.warning("[wardrobe] outfit: %s", exc)
                     _safe_error(self, 500)
                 return
+            if _base.startswith("/v1/wardrobe/live/"):
+                # A LOOK THAT IS ALIVE (2026-12-04). A made look can also have a live build:
+                # an Avatar3 puppet rebuilt from that look's own video (live.json plus its
+                # textures), installed under <avatar root>/live/<look id>/ by
+                # tools/avatar_live_install.py. Path-style, not ?id=, because live.json names
+                # its textures relative to itself and the renderer resolves them against this
+                # URL. Same rules as /v1/wardrobe/look: only a made look, containment on the
+                # RESOLVED path, refuse rather than sanitise. Absent → 404, and the room
+                # plays the look's video exactly as before.
+                try:
+                    from harness.control import wardrobe as WD
+                    parts = _base[len("/v1/wardrobe/live/"):].split("/")
+                    got = WD.live_file(*parts) if len(parts) == 2 else None
+                    if not got:
+                        self.send_error(404); return
+                    self._send_ranged(*got)
+                except Exception as exc:
+                    logger.warning("[wardrobe] live: %s", exc)
+                    _safe_error(self, 500)
+                return
             if _base == "/v1/wardrobe/look":
                 # A LOOK SHE ASKED FOR. Same ceiling, same shape as the clip route: the
                 # tier is looked up from the want row, checked, and only then is a path

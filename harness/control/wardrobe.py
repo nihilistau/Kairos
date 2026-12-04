@@ -151,6 +151,39 @@ def clips_dir() -> str:
     return os.path.join(root(), "clips")
 
 
+# ── LIVE LOOKS (2026-12-04) ──────────────────────────────────────────────────────────
+# A made look can also have a live build (tools/avatar_live_install.py): Avatar3's WebGL puppet
+# of that look's own video, served to the room at /v1/wardrobe/live/<look id>/<file>. This is
+# the ONE place that decides what that route may serve; app.py only calls it, and G-ROOM-LIVE
+# drives it directly.
+LIVE_TYPES = {".json": "application/json", ".png": "image/png"}
+
+
+def live_dir(wid: str = "") -> str:
+    return os.path.join(root(), "live", wid) if wid else os.path.join(root(), "live")
+
+
+def live_file(wid: str, name: str):
+    """(absolute path, content type) for one file of a made look's live build, else None.
+    Containment is checked on the RESOLVED path, and nothing is sanitised: a name that is
+    not a plain file inside that look's own folder is refused, not repaired."""
+    if not wid or not name or name.startswith(".") or "/" in name or "\\" in name:
+        return None
+    if not any(w.get("id") == wid for w in wants(state="made")):
+        return None
+    base = os.path.realpath(live_dir(wid))
+    ap = os.path.realpath(os.path.join(base, name))
+    if not ap.startswith(base + os.sep) or not os.path.isfile(ap):
+        return None
+    ext = os.path.splitext(ap)[1].lower()
+    # the one JSON the renderer reads is live.json; install.json (where the build came from,
+    # with a machine path in it) is for the installer's --list, not for the room
+    if ext == ".json" and os.path.basename(ap) != "live.json":
+        return None
+    ctype = LIVE_TYPES.get(ext)
+    return (ap, ctype) if ctype else None
+
+
 def _state_path() -> str:
     return os.path.join(root(), _CURRENT)
 

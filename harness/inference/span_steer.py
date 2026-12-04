@@ -7,7 +7,7 @@ because by then the chat history carries the character. So the dial's uses are:
 
   * beta ~2 on the persona: she follows the persona file's OWN conventions harder (its tool
     syntax, [TRAIT:+...] tags, decisiveness) and stays coherent. beta 4 broke: leaked channel
-    tokens, loops, the persona copied into replies. The engine caps beta (default 3, never 4).
+    tokens, loops, the persona copied into replies. The engine caps beta (default 2, never 4).
   * steering toward content the history does NOT already carry: this turn's recalled memory
     note (the "(Quietly, you also remember ...)" block on the last user message).
 
@@ -28,7 +28,7 @@ Knobs (profile [decode] -> serve.py -> env; all default OFF):
     SP_SPAN_STEER_PERSONA   beta on the persona prose          (span_steer_persona)
     SP_SPAN_STEER_MEMORY    beta on this turn's recall note    (span_steer_memory)
     SP_SPAN_STEER_HEADS     comma list of query heads, "" = all global heads (span_steer_heads)
-    SP_ATTN_SPAN_BETA_MAX   the engine's cap, default 3, clamped to 4 (span_beta_max)
+    SP_ATTN_SPAN_BETA_MAX   the engine's cap, default 2, clamped to 4 (span_beta_max)
 Arming condition and receipts: docs/OFF-BY-DEFAULT.md (span steering). Gate: G-SPAN-STEER.
 """
 from __future__ import annotations
