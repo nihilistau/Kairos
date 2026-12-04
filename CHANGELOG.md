@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.4 — A live portrait whose head moves (2026-12-05)
+
+* In a live portrait the head now moves while idle: a slow drift in posture with a smaller wander on
+  top, and it turns after the eyes, so when the eyes go to you the head follows a moment later.
+  Builds made before this keep their old, smaller head motion.
+
 ## 0.9.3 — Live portraits with a window behind them (2026-12-04)
 
 * The live portrait renderer can now keep rain falling over sky that only some of a look's frames

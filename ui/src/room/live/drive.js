@@ -1,6 +1,6 @@
 // VENDORED from Avatar3 src/drive.js — do not edit here. Change it in Avatar3 and re-vendor;
 // G-ROOM-LIVE fails if this body's sha256 (LF line endings) stops matching the line below.
-// avatar3-sha256: 6356a495b8ce97a2515596bc78ebfa1737041c98d09546652c14f4dc642099b7
+// avatar3-sha256: 96f62cf139d50d20c3e10def08866571750bc1de9206911c450cd6dacb6b586f
 // drive.js — makes a live avatar (tools/drive.py's live.json) behave: idle, live input, moods.
 //
 //   import { loadAvatar } from './avatar.js'; import { Driver } from './drive.js'
@@ -43,6 +43,10 @@ export class Driver {
     // controls the idle wanders: every fitted mode except breath, plus named head controls
     this.modes = Object.keys(this.stats).filter(k => k !== this.D.breath && !k.endsWith('_mean'));
     this.streamId = {}; Object.keys(this.C).forEach((k, i) => this.streamId[k] = (this.seed * 7919 + i * 104729) | 0);
+    // the head moves as a fraction of each control's SAFE range (idle.head, M8). Fixed amplitudes
+    // (named_wander) used 12-15% of it: the live head travelled ~1.5 px in 2 minutes against
+    // w031's 9 x 21 px in the source, and read as painted on.
+    this.headC = ['headTurn', 'headNod', 'headTilt'].filter(k => k in this.C);
   }
 
   _reset() {
@@ -51,6 +55,7 @@ export class Driver {
     this.sacc = { t0: -1, t1: 0, from: [0, 0], to: [0, 0] }; this.nextSacc = 0;
     for (const m in this.moodW) this.moodW[m] = m === this.target ? 1 : 0;
     this.moodW1 = { ...this.moodW };
+    this.gl = [0, 0]; this.gl1 = [0, 0];          // the gaze, low-passed twice: where the head follows
   }
 
   // ── live API ─────────────────────────────────────────────────────────────────────
@@ -174,6 +179,13 @@ export class Driver {
       for (const k in this.overVal) if (!(k in this.over)) {
         this.overVal[k] = undefined; delete this.overVal[k];
       }
+      // the head follows the eyes: two first-order stages, so it starts moving after the saccade
+      // instead of with it, and settles without a kink
+      const fh = this.D.idle.head;
+      if (fh && fh.follow) {
+        const g = this._gaze(t0), c = 1 - Math.exp(-dt / (fh.follow_tau / 2));
+        for (let i = 0; i < 2; i++) { this.gl1[i] += (g[i] - this.gl1[i]) * c; this.gl[i] += (this.gl1[i] - this.gl[i]) * c; }
+      }
     }
     this.t = t; this.lastT = t;
     const v = {}, motion = this._p('motion', 1), [ts0, ts1] = this.D.idle.wander_timescale;
@@ -196,6 +208,16 @@ export class Driver {
     }
     for (const [k, amp] of Object.entries(this.D.idle.named_wander || {}))
       if (k in v) v[k] += amp * motion * noise(t, (this.streamId[k] ^ 0x5bd1) | 0, ts1);
+    // head: a fast wander and a slow posture drift, each a fraction of the control's safe half-range,
+    // plus a lagged follow of the gaze (idle.head, tools/drive_defaults.json)
+    const H = this.D.idle.head;
+    if (H) for (const k of this.headC) {
+      const c = this.C[k], R = ((c.max ?? 1) - (c.min ?? -1)) / 2, sid = this.streamId[k];
+      const u = ((sid >>> 5) % 1000) / 1000, [s0, s1] = H.slow_timescale;
+      const x = H.fast * noise(t, (sid ^ 0x1f3a) | 0, ts0 + (ts1 - ts0) * u)
+              + H.slow * noise(t, (sid ^ 0x2e7b) | 0, s0 + (s1 - s0) * u);
+      v[k] += R * x * motion + R * (H.follow?.[k] ?? 0) * (k === 'headNod' ? this.gl[1] : this.gl[0]);
+    }
     const [gx, gy] = this._gaze(t); if ('gazeX' in v) { v.gazeX += gx; v.gazeY += gy; }
     if ('eyesClosed' in v) v.eyesClosed = this._blinkValue(t);
     // mood offsets
