@@ -1,2 +1,2 @@
-exported from shannon-prime-kairos@9db2bea1859345db4efd4e0ec1bde7568e017fb2
+exported from shannon-prime-kairos@f5bf404ec3ecf7d7cf6b098df1977203562a8413
 by tools/kairos_export.py --manifest kairos-export/kairos-export.toml

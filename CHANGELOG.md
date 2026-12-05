@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.5 — Live portraits whose arms and hands move (2026-12-05)
+
+* A live build can now give an arm or hand its own small turn about its joint, and a hand a second finger
+  pose it switches to now and then. The idle uses them gently. Only looks whose frames show a limb
+  clearly have one; other builds, and builds made before this, behave as before.
+
 ## 0.9.4 — A live portrait whose head moves (2026-12-05)
 
 * In a live portrait the head now moves while idle: a slow drift in posture with a smaller wander on

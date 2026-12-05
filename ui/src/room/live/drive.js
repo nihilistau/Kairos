@@ -1,6 +1,6 @@
 // VENDORED from Avatar3 src/drive.js — do not edit here. Change it in Avatar3 and re-vendor;
 // G-ROOM-LIVE fails if this body's sha256 (LF line endings) stops matching the line below.
-// avatar3-sha256: 96f62cf139d50d20c3e10def08866571750bc1de9206911c450cd6dacb6b586f
+// avatar3-sha256: c125980341ff458e4e0ed35020b70dbb14f2f668c0a64dfbdc2f29448063791e
 // drive.js — makes a live avatar (tools/drive.py's live.json) behave: idle, live input, moods.
 //
 //   import { loadAvatar } from './avatar.js'; import { Driver } from './drive.js'
@@ -47,6 +47,26 @@ export class Driver {
     // (named_wander) used 12-15% of it: the live head travelled ~1.5 px in 2 minutes against
     // w031's 9 x 21 px in the source, and read as painted on.
     this.headC = ['headTurn', 'headNod', 'headTilt'].filter(k => k in this.C);
+    // limb turns and the pose patches riding them (M8 step 3): spec.drive.limbs / .poses
+    this.limbC = (this.D.limbs || []).filter(k => k in this.C);
+    this.poseC = (this.D.poses || []).filter(k => k in this.C);
+    this._resetPoses();
+  }
+
+  _resetPoses() {
+    this.poseSt = {};
+    (this.poseC || []).forEach((k, i) => { this.poseSt[k] = { rng: mulberry32(this.seed * 31 + 10 + i), on: false, t0: -1e9, next: 0 }; });
+    for (const k in this.poseSt) { const s = this.poseSt[k]; s.next = this._poseHold(s, false); }
+  }
+  // how long a pose stays on (or off): drawn from idle.poses.hold, scaled so it is on `on_share` of the time
+  _poseHold(s, on) {
+    const P = this.D.idle.poses || {}, [h0, h1] = P.hold || [2.5, 8], share = P.on_share ?? 0.45;
+    return (on ? 2 * share : 2 * (1 - share)) * (h0 + (h1 - h0) * s.rng());
+  }
+  _poseValue(k, t) {
+    const s = this.poseSt[k], sw = this.D.idle.poses?.switch ?? 0.35;
+    while (s.next <= t) { s.on = !s.on; s.t0 = s.next; s.next += this._poseHold(s, s.on); }
+    const u = ease((t - s.t0) / sw); return s.on ? u : 1 - u;
   }
 
   _reset() {
@@ -56,6 +76,7 @@ export class Driver {
     for (const m in this.moodW) this.moodW[m] = m === this.target ? 1 : 0;
     this.moodW1 = { ...this.moodW };
     this.gl = [0, 0]; this.gl1 = [0, 0];          // the gaze, low-passed twice: where the head follows
+    if (this.poseSt) this._resetPoses();
   }
 
   // ── live API ─────────────────────────────────────────────────────────────────────
@@ -218,6 +239,17 @@ export class Driver {
               + H.slow * noise(t, (sid ^ 0x2e7b) | 0, s0 + (s1 - s0) * u);
       v[k] += R * x * motion + R * (H.follow?.[k] ?? 0) * (k === 'headNod' ? this.gl[1] : this.gl[0]);
     }
+    // limbs: a slow settle and a small fast drift, as fractions of each limb's safe half-range
+    // (idle.limbs); pose patches are held on or off for seeded random times and switch quickly
+    // (idle.poses): a slow crossfade between two finger poses shows both at once
+    const LI = this.D.idle.limbs;
+    if (LI) for (const k of this.limbC) {
+      const c = this.C[k], R = ((c.max ?? 1) - (c.min ?? -1)) / 2, sid = this.streamId[k];
+      const u = ((sid >>> 5) % 1000) / 1000, [s0, s1] = LI.slow_timescale;
+      v[k] += R * motion * (LI.fast * noise(t, (sid ^ 0x3c51) | 0, ts0 + (ts1 - ts0) * u)
+                          + LI.slow * noise(t, (sid ^ 0x4d62) | 0, s0 + (s1 - s0) * u));
+    }
+    for (const k of this.poseC) v[k] = this._poseValue(k, t);
     const [gx, gy] = this._gaze(t); if ('gazeX' in v) { v.gazeX += gx; v.gazeY += gy; }
     if ('eyesClosed' in v) v.eyesClosed = this._blinkValue(t);
     // mood offsets
