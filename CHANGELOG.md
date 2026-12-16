@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.6 — A roleplay scene keeps its prompt warm (2026-12-16)
+
+* During a scene, the standing scene instructions stay where they were written, and the
+  current heat and the director's guidance are added at the end of each turn. A change of
+  heat used to rewrite the front of the prompt, so the next reply re-read the whole
+  conversation. She still hears the current rung every turn. Leaving the scene, switching
+  roleplay off, or starting a different scene still clears that framing.
+
 ## 0.9.5 — Live portraits whose arms and hands move (2026-12-05)
 
 * A live build can now give an arm or hand its own small turn about its joint, and a hand a second finger

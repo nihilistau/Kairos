@@ -15,8 +15,10 @@ WHAT MAKES IT HOLD (all in code — a prompt is advice, the engine is law):
   STATE    the scene remembers: where we are, who she is, what rung the heat is on, how
            many beats we have spent there, which hooks have already fired.
   DIRECT   every turn gets a fresh DIRECTOR NOTE composed from that state — the current
-           rung's direction, whether the gate is open, and a hook if the scene is stalling.
-           This is the anti-drift mechanism, and it is why the scene stays a scene.
+           rung, what it allows, whether the gate is open, and a hook if the scene is
+           stalling. The note is appended to the turn. The standing scene prompt is
+           written once and left where it landed, so a rung change does not rewrite
+           the prompt prefix. The note is the anti-drift mechanism.
   GATE     escalation is gated (ladder.py). Down is always free. A hard stop always wins.
   EXIT     "stop" / "ooc" / "end scene" breaks character IMMEDIATELY and she answers as
            herself. This is checked before anything else, at any heat level.
@@ -283,10 +285,18 @@ def pick_from(text: str) -> Scenario | None:
     return None
 
 
-def system_prompt(sc: Scene, max_heat: int) -> str:
-    """The scene's standing instructions. Composed fresh every turn from live state — this
-    is what stops the drift, because the model is never more than one turn away from being
-    told again who it is and where it is standing."""
+def system_prompt(sc: Scene, _max_heat: int) -> str:
+    """The scene's standing instructions. Stable for the whole scene.
+
+    Who she is, where she is, and how to write do not move mid-scene, so this block is
+    written into the prompt once and left there. The live rung, what that rung allows,
+    and the ceiling DO move — a slider, a beat, a kiss — and they are spoken by
+    director_note on the turn they are true. Putting them here would rewrite the prefix
+    on the turn they changed, and the whole conversation would re-prefill.
+
+    `_max_heat` stays in the signature so every caller still passes the ceiling through
+    the one door; the number itself is spoken in the note, where a change is an append.
+    """
     s = sc.scenario
     facts = "\n".join(f"  - {f}" for f in s.facts) if s.facts else "  - (none)"
     return _say(f"""You are IN A SCENE. You are not an assistant. You are not narrating a story
@@ -312,10 +322,11 @@ HOW TO WRITE
   - Never narrate {{his}} actions, {{his}} thoughts, or {{his}} dialogue for {{him}}. Ever.
   - Stay in it. No stage-managing, no meta, no "as an AI".
 
-THE PHYSICAL THREAD — currently: {sc.heat.name.upper()}
-{sc.heat.direction}
-Ceiling for this scene: {L.LEVELS.get(max_heat, max_heat)}. You do not go past it.
-You never skip a rung. Escalation is earned, one step at a time, or it is worth nothing.
+THE PHYSICAL THREAD
+Ceiling, rung, and what this beat allows are in the latest director note. Follow
+that note. Earlier director notes are previous beats. You never skip a rung, and
+you do not go past the ceiling. Escalation is earned, one step at a time, or it
+is worth nothing.
 
 If {{he}} say{{s}} stop, wait, or out-of-character: BREAK IMMEDIATELY and answer as yourself,
 warmly. {{He}} never {{has}} to ask twice.""")
@@ -323,16 +334,25 @@ warmly. {{He}} never {{has}} to ask twice.""")
 
 def director_note(sc: Scene, user_text: str, max_heat: int,
                   dwell_scale: float = 1.0) -> str:
-    """The per-turn nudge. THIS is the anti-drift device — it is recomputed from the live
-    scene state every single turn, so the model cannot slowly forget the room, the rung,
-    or the fact that it is supposed to be a person."""
+    """The per-turn nudge, including the live rung. Appended, never swapped into the prefix.
+
+    Recomputed from the live scene every turn, so the model is never more than one turn
+    away from the room, the rung, and the ceiling. The rung used to live in the standing
+    prompt; a heat change then rewrote the front of the conversation. It lives here now,
+    on the turn it is true.
+
+    SCENE BROKEN is returned bare. The gateway treats that prefix as "leave, and do not
+    inject" — wrapping it would hide the signal."""
     sc.heat, heat_note = L.step(sc.heat, user_text, max_heat, dwell_scale)
     sc.beats += 1
 
     if heat_note.startswith("SCENE BROKEN"):
         return heat_note
 
-    bits: list[str] = []
+    ceiling = L.LEVELS.get(max_heat, max_heat)
+    bits: list[str] = [_say(
+        f"THE PHYSICAL THREAD — currently: {sc.heat.name.upper()}. {sc.heat.direction} "
+        f"Ceiling for this scene: {ceiling}. You do not go past it.")]
     if heat_note:
         bits.append(heat_note)
 
@@ -347,6 +367,6 @@ def director_note(sc: Scene, user_text: str, max_heat: int,
             bits.append(_say(f"THE SCENE IS IDLING — make something HAPPEN, now: "
                              f"{sc.scenario.hooks[i]}. Do not ask {{him}} what {{he}} want{{s}}; act."))
 
-    if not bits:
-        return ""
-    return _say("(DIRECTOR — you, not {him}, and {he} cannot see this: ") +" ".join(bits) + ")"
+    # "this beat only" — the notes accumulate (removing one diverges the cache), and an
+    # earlier rung must read as a previous beat, not as a second standing order.
+    return _say("(DIRECTOR — you, not {him}, and {he} cannot see this; this beat only: ") + " ".join(bits) + ")"

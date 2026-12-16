@@ -57,6 +57,20 @@ def main() -> int:
     check("...with the room, the rung and the ceiling all present",
           "88th floor" in sp and "THE PHYSICAL THREAD" in sp and "Ceiling" in sp,
           "the scene starts at rung 'none' — the build IS the scene")
+    # The rung used to be interpolated here (`currently: NONE`). A heat change then
+    # rewrote the prefix. The standing block names the rule; the live rung is the note.
+    sc_q = E.enter(S + "-quiet", "penthouse")
+    sp_lo = E.system_prompt(sc_q, 7)
+    quiet = E.director_note(sc_q, "I take the seat and look out at the city for a while", 7)
+    sc_q.heat = L.Heat(level=4, beats_at_level=0)
+    sp_hi = E.system_prompt(sc_q, 2)
+    check("the standing prompt does not carry the live rung or the ceiling number",
+          sp_lo == sp_hi and "currently:" not in sp_lo,
+          "a rung change must not change a single byte of the standing block")
+    check("the director note carries the rung and the ceiling, this beat",
+          "currently: NONE" in quiet and "Ceiling for this scene:" in quiet
+          and "this beat only" in quiet, quiet[:80])
+    E.leave(S + "-quiet")
 
     # 2/3. the ladder and the ceiling
     sc.heat = L.Heat(level=0, beats_at_level=0)

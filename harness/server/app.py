@@ -803,6 +803,29 @@ def _roleplay_on() -> bool:
 
 
 
+def _roleplay_drop(msgs: list) -> None:
+    """Take scene rows out of the transcript. A scene boundary, never a per-turn edit.
+
+    One implementation. The leave, the hard stop, the feature switch, and a fresh
+    scene all have to do this the same way — a second copy of "take it off the list"
+    is how the last one drifted."""
+    if any(m.get("_rp") for m in msgs):
+        msgs[:] = [m for m in msgs if not m.get("_rp")]
+
+
+def _roleplay_append(msgs: list, content: str, kind: str) -> None:
+    """A scene row, before the latest message. Everything already committed stays a prefix.
+
+    Index 0 is the front of the conversation the cache already holds. Inserting there
+    rewrites it. The new row belongs to THIS turn, so it lands in front of the new
+    user message and behind everything the previous turn committed."""
+    row = {"role": "system", "content": content, "_rp": kind}
+    if not msgs:
+        msgs.append(row)
+        return
+    msgs.insert(len(msgs) - 1, row)
+
+
 def _roleplay_pre_turn(body: Dict[str, Any], msgs: list) -> Optional[str]:
     """ROLEPLAY MODE. Returns a canned reply to stream instead of running the model (the
     scenario OFFER), or None to continue normally — after possibly injecting the scene's
@@ -811,20 +834,30 @@ def _roleplay_pre_turn(body: Dict[str, Any], msgs: list) -> Optional[str]:
     The director note is recomputed from live scene state EVERY turn (the room, the rung,
     how many beats we have spent there, whether the scene is idling). That is the
     anti-drift mechanism: the model is never more than one turn away from being told again
-    who it is and where it is standing. A system prompt alone drifts out in four turns."""
+    who it is and where it is standing. A system prompt alone drifts out in four turns.
+
+    THE PREFIX (2026-12-16). On the SSE path `msgs` IS the persisted canonical transcript,
+    the bytes the KV cache was built from. This used to strip every `_rp` row and write a
+    fresh scene prompt at index 0, with the live heat inside it (`currently: {rung}`),
+    plus a new director note before the last message.
+
+    That is the telemetry bug, one lane over. Measured there on 2026-08-28: deleting a
+    note the commit already held diverged the prompt AT THAT POSITION, and twelve tokens
+    of difference cost a full re-prefill (see the body-note comment below). A heat change
+    did it at the front. The standing block is now appended once (`_rp == "scene"`) and
+    left there for the scene — it names no rung. The rung, the ceiling, and the director's
+    guidance are a new row each turn (`_rp == "beat"`), appended before the latest
+    message, so each scene prompt starts with the previous one. Rows come out only at a
+    boundary: the scene ends, the feature is switched off, or a different scene starts."""
     try:
         from harness.roleplay import engine as rp
         from harness.tuning import registry as tune
-        # LAST TURN'S SCENE ROWS COME OUT BEFORE ANYTHING ELSE HAPPENS. On the SSE path
-        # `msgs` IS the persisted canonical transcript, and the two insert()s below used
-        # to run against it EVERY scene turn with no dedupe: ten turns in a scene meant
-        # ten stacked scene prompts at index 0 (diverging the persist-KV cache at token
-        # 0, a full re-prefill per turn) and ten stale director notes buried mid-history
-        # reading as ten standing orders. Injection is idempotent now: rows carry the
-        # `_rp` sentinel and are removed here each turn — including after the scene ends
-        # or the feature is switched off, which is why this runs before either check.
-        msgs[:] = [m for m in msgs if not m.get("_rp")]
         if not _roleplay_on():
+            # Off is a boundary. Framing left in the transcript would keep directing her
+            # with the feature switched off. The scene object stays; turning it back on
+            # continues the same scene, and the block is appended again rather than
+            # written over the front.
+            _roleplay_drop(msgs)
             return None
 
         session = _session_of(body)
@@ -835,6 +868,7 @@ def _roleplay_pre_turn(body: Dict[str, Any], msgs: list) -> Optional[str]:
         # OUT — checked first, always. A stop is a stop, at any heat, no exceptions.
         if scene and rp.wants_out(user):
             rp.leave(session)
+            _roleplay_drop(msgs)
             return None            # she answers as herself, normally, from here on
 
         # IN
@@ -844,18 +878,24 @@ def _roleplay_pre_turn(body: Dict[str, Any], msgs: list) -> Optional[str]:
             # proposes and then cannot hear the answer ("the penthouse one" matches no ENTER
             # keyword, falls through to normal chat, and no scene ever starts).
             if not pending and not rp.wants_in(user):
+                _roleplay_drop(msgs)    # a scene that already ended leaves nothing behind
                 return None
             chosen = rp.pick_from(user)
             if not chosen:
                 if pending:
                     rp.clear_pending(session)   # he changed his mind; drop it, do not nag
+                    _roleplay_drop(msgs)
                     return None
                 rp.mark_offered(session)
+                _roleplay_drop(msgs)
                 return rp.offer(user)           # she OFFERS; a good host proposes
             rp.clear_pending(session)
             scene = rp.enter(session, chosen.id)
             if not scene:
                 return None
+            # A new scene replaces the previous one's framing. Same boundary as leaving:
+            # one re-prefill, then the new block stays put for the life of this scene.
+            _roleplay_drop(msgs)
             logger.info("[roleplay] ENTER %s (%s)", scene.scenario.id, scene.scenario.theme)
             # HER AUTHORED FIRST LINE. Every card has carried a hand-written `opening`
             # since the deck was written and NOTHING READ IT — she improvised her way in
@@ -866,7 +906,7 @@ def _roleplay_pre_turn(body: Dict[str, Any], msgs: list) -> Optional[str]:
             if first:
                 return first
 
-        # already in a scene, or just entered: compose the standing prompt + the note
+        # already in a scene, or just entered: the standing block once, the note every turn
         cap = int(tune.get("roleplay.max_heat"))
         # THE PACING DIAL, finally connected. roleplay.dwell_scale was declared, rendered
         # with a slider, and read by nothing.
@@ -877,6 +917,7 @@ def _roleplay_pre_turn(body: Dict[str, Any], msgs: list) -> Optional[str]:
         note = rp.director_note(scene, user, cap, dwell)
         if note.startswith("SCENE BROKEN"):
             rp.leave(session)
+            _roleplay_drop(msgs)
             return None
 
         # TOOLS OFF INSIDE A SCENE. She is a person in a room, not an assistant with a
@@ -885,9 +926,10 @@ def _roleplay_pre_turn(body: Dict[str, Any], msgs: list) -> Optional[str]:
         # system prompt that gives it nothing to do. It is an immersion break and a
         # performance bug at the same time, and both are fixed by the same line.
         body["tools"] = False
-        msgs.insert(0, {"role": "system", "content": rp.system_prompt(scene, cap), "_rp": 1})
+        if not any(m.get("_rp") == "scene" for m in msgs):
+            _roleplay_append(msgs, rp.system_prompt(scene, cap), "scene")
         if note:
-            msgs.insert(len(msgs) - 1, {"role": "system", "content": note, "_rp": 1})
+            _roleplay_append(msgs, note, "beat")
         # director_note mutated the scene in place; write it down, or a restart rewinds
         # to whatever the rung and beat count were when the scene began.
         rp.touch(session)

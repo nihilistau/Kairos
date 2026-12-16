@@ -58,29 +58,40 @@ A `{"role": "system", ...}` row inserted **before the last message**, carrying a
 it can be found again.
 
 ```python
-msgs[:] = [m for m in msgs if not m.get("_tel")]     # last turn's row comes OUT first
-...
+# an unchanged row stays where it was committed; a new one is appended before the latest message
 msgs.insert(len(msgs) - 1, {"role": "system", "_tel": 1, "content": ...})
 ```
 
-**The removal is the whole design.** The roleplay injection learned this the hard way: ten
-turns in a scene meant ten stacked scene prompts at index 0 — diverging the persist-KV cache
-at token 0, a full re-prefill *per turn* — and ten stale director notes buried mid-history,
-reading as ten standing orders. Injection is idempotent now, and any new lane-2 user must be
-too.
+**Removing the previous row is what diverges the cache.** The committed KV was built with
+that row in it. Deleting it makes this turn differ at that position, and everything after
+is re-prefilled. Measured on the telemetry note (2026-08-28): twelve tokens of difference,
+a 9,000-token re-prefill, every turn. An unchanged note stays. A changed one is appended.
+Old rows stay, because pruning one diverges further back than adding a new one.
+
+Roleplay learned an earlier version of the same lesson, then the fix reintroduced it. Ten
+turns with no dedupe stacked ten scene prompts at index 0. Stripping every `_rp` row and
+writing a fresh one back stopped the stacking, and put the live heat in that fresh prompt,
+so a rung change rewrote the front of the conversation and the director note was deleted
+and reinserted in the middle of history. The standing scene block is appended once
+(`_rp == "scene"`) and left there for the scene. It names no rung. The rung, the ceiling,
+and the director's guidance are a new row each turn (`_rp == "beat"`), before the latest
+message. Rows come out only when the scene ends, the feature is switched off, or a
+different scene starts — a prefix boundary, not a per-turn edit.
 
 Two live users:
 
-- **the roleplay director note** (`_rp`) — recomputed from live scene state every turn, so
-  the model is never more than one turn away from being told again who it is and where it is
-  standing. A system prompt alone drifts out in four turns.
+- **the roleplay director note** (`_rp`) — the standing block once per scene, and a beat
+  row every turn carrying the live rung, so the model is never more than one turn away
+  from being told again who it is and where it is standing. A system prompt alone drifts
+  out in four turns. The beat says it is this beat only, so the notes that accumulate
+  read as previous beats.
 - **the telemetry body note** (`_tel`) — his heart and his movement. It is here rather than
   lane 3 for the reason lane 3 explains, and it is **self-limiting**: `body.present()`
   returns `""` unless something is actually happening, so an ordinary quiet turn costs
-  nothing.
+  nothing. An unchanged reading is left where it is; a changed one is appended.
 
 **Put here:** something that changes per turn, that is *about the world or about him*, and
-that she should not read as an instruction from him.
+that she should not read as an instruction from him. Append it. Do not swap it in.
 
 ## 3. A staple on his turn — the note that rides on his words
 
